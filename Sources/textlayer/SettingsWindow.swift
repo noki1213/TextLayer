@@ -13,7 +13,7 @@ enum SettingsWindow {
         app.setActivationPolicy(.accessory)
         app.mainMenu = editMenu()
         let model = SettingsModel(file: file)
-        let window = makeWindow(size: NSSize(width: 640, height: 420))
+        let window = makeWindow(size: NSSize(width: 640, height: 600))
         window.contentView = NSHostingView(rootView: SettingsView(model: model))
         placeOnMouseScreen(window)
         NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: .main) { _ in
@@ -196,7 +196,7 @@ struct SettingsView: View {
             }
             .padding(24)
         }
-        .frame(width: 640, height: 420)
+        .frame(width: 640, height: 600)
     }
 
     private var sidebar: some View {
@@ -403,7 +403,153 @@ struct WatchingSection: View {
                     change: { model.set(\.settleSeconds, Double($0), key: .settleSeconds, json: $0) }
                 )
             }
+            SettingRow(
+                label: "Leave alone",
+                note: "PDFs in these folders are never changed. A name skips every folder with exactly that name, at any depth; a picked folder skips that folder. Both include everything below."
+            ) {
+                ExcludeList(model: model)
+            }
         }
+    }
+}
+
+/// A text button framed in white 18%, filled on hover
+struct OutlineButton: View {
+    let title: String
+    let help: String
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Text(title)
+            .font(.system(size: 13))
+            .foregroundStyle(hovering ? Palette.brightWhite : Palette.white)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 5)
+            .background(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(Color.white.opacity(hovering ? 0.14 : 0))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .stroke(Color.white.opacity(hovering ? 0 : 0.18), lineWidth: 1)
+            )
+            .contentShape(Rectangle())
+            .onHover { inside in withAnimation(.easeOut(duration: 0.12)) { hovering = inside } }
+            .onTapGesture(perform: action)
+            .help(help)
+    }
+}
+
+/// Folders left alone: paths picked in a panel and names typed in, each removable
+struct ExcludeList: View {
+    @ObservedObject var model: SettingsModel
+    @State private var name = ""
+    @FocusState private var focused: Bool
+
+    private var entries: [String] { model.settings.excludeFolders }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if !entries.isEmpty {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(Array(entries.enumerated()), id: \.offset) { index, entry in
+                            ExcludeRow(entry: entry) { remove(at: index) }
+                        }
+                    }
+                    .padding(.vertical, 4)
+                }
+                .scrollIndicators(.never)
+                .frame(maxHeight: 120)
+                .fixedSize(horizontal: false, vertical: true)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .stroke(Color.white.opacity(0.20), lineWidth: 1)
+                )
+            }
+            HStack(spacing: 10) {
+                TextField("", text: $name, prompt: Text("Folder name, such as Submitted").foregroundColor(Palette.faint.opacity(0.6)))
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 13))
+                    .foregroundStyle(Palette.brightWhite)
+                    .focused($focused)
+                    .padding(.horizontal, 10)
+                    .frame(height: 30)
+                    .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Color.white.opacity(0.06)))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 9, style: .continuous)
+                            .stroke(focused ? Palette.green : Color.white.opacity(0.20), lineWidth: 1)
+                    )
+                    .onSubmit(addName)
+                OutlineButton(title: "Add Name", help: "Add the typed folder name (⏎)", action: addName)
+                OutlineButton(title: "Add Folder…", help: "Pick a folder to leave alone", action: pickFolder)
+            }
+        }
+    }
+
+    private func save(_ list: [String]) {
+        model.set(\.excludeFolders, list, key: .excludeFolders, json: list)
+    }
+
+    private func remove(at index: Int) {
+        guard entries.indices.contains(index) else { return }
+        var list = entries
+        list.remove(at: index)
+        save(list)
+    }
+
+    private func add(_ entry: String) {
+        let trimmed = entry.trimmingCharacters(in: .whitespaces)
+        guard !trimmed.isEmpty, !entries.contains(trimmed) else { return }
+        save(entries + [trimmed])
+    }
+
+    private func addName() {
+        add(name)
+        name = ""
+    }
+
+    private func pickFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.allowsMultipleSelection = true
+        panel.prompt = "Exclude"
+        guard panel.runModal() == .OK else { return }
+        for url in panel.urls { add((url.path as NSString).abbreviatingWithTildeInPath) }
+    }
+}
+
+struct ExcludeRow: View {
+    let entry: String
+    let remove: () -> Void
+    @State private var hovering = false
+
+    private var isPath: Bool { entry.contains("/") || entry.hasPrefix("~") }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: isPath ? "folder" : "textformat")
+                .frame(width: 16)
+                .foregroundStyle(Palette.white)
+            Text(entry)
+                .foregroundStyle(Palette.brightWhite)
+                .lineLimit(1)
+                .truncationMode(.middle)
+            Spacer(minLength: 0)
+            Image(systemName: "xmark")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(hovering ? Palette.brightWhite : Palette.white)
+                .frame(width: 22, height: 22)
+                .contentShape(Rectangle())
+                .onHover { hovering = $0 }
+                .onTapGesture(perform: remove)
+                .help("Remove")
+        }
+        .font(.system(size: 13))
+        .padding(.horizontal, 10)
+        .frame(height: 26)
     }
 }
 
