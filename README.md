@@ -82,7 +82,8 @@ file, and a running `textlayer watch` picks up changes to it without a restart.
   "keepBackups": true,
   "backupFolder": "~/Library/Application Support/TextLayer/Originals",
   "keepBackupDays": 30,
-  "jobs": 0
+  "jobs": 0,
+  "excludeFolders": ["Submitted", "~/Documents/Papers/Signed"]
 }
 ```
 
@@ -94,6 +95,12 @@ file, and a running `textlayer watch` picks up changes to it without a restart.
 | `backupFolder` | Where the copies and `log.tsv` go |
 | `keepBackupDays` | Days a copy is kept before it is deleted; `0` keeps copies forever |
 | `jobs` | Pages read at once; `0` is CPU cores - 2 |
+| `excludeFolders` | Folders whose PDFs are never changed (default: none) |
+
+Each `excludeFolders` entry that contains `/` or starts with `~` is a folder path: that folder and
+everything below it are skipped. Any other entry is a folder name: every folder with exactly that
+name below the watched or given folder is skipped, with everything below it. This applies to
+`watch` and to folders given to `check` and `apply`; a file given by itself is still processed.
 
 A value that can't be used keeps its default and is reported on standard error; keys the command
 does not know are left in the file.
@@ -281,6 +288,12 @@ nice -n 19 textlayer apply ~/Documents/Papers
 | `backupFolder` | 写しと `log.tsv` を置く場所 |
 | `keepBackupDays` | 写しを残す日数。過ぎたら消す。`0` は消さない |
 | `jobs` | 同時に読むページ数。`0` は CPU のコア数 - 2 |
+| `excludeFolders` | 中の PDF を決して書き換えないフォルダ（既定: なし） |
+
+`excludeFolders` の項目のうち、`/` を含むか `~` で始まるものはフォルダのパスで、そのフォルダと
+その下をすべて飛ばします。それ以外はフォルダ名で、見張る・指定したフォルダの下にある、名前がちょうど
+一致するフォルダをその下ごと飛ばします。`watch` と、`check`・`apply` に渡したフォルダに効きます。
+ファイルを直接渡したときは処理します。
 
 使えない値は既定値のままにして標準エラーに知らせます。コマンドが知らないキーはファイルに残します。
 
