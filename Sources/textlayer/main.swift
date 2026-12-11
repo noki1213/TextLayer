@@ -22,6 +22,7 @@ let usage = """
       --settle <seconds>   How long a file has to stay unchanged before watch reads it (default: 30)
 
     Settings: \(SettingsFile.defaultPath)
+    Folders listed in excludeFolders are skipped by watch and by folder arguments of check and apply.
     Options given on the command line win over the settings file. watch reads the file again
     whenever it changes.
 
@@ -99,10 +100,11 @@ while index < arguments.count {
 switch command {
 case "check", "apply":
     guard !paths.isEmpty else { fail(usage) }
-    var options = overrides.options(from: readSettings(settingsFile))
+    let settings = readSettings(settingsFile)
+    var options = overrides.options(from: settings)
     options.dryRun = command == "check"
     let processor = Processor(options: options)
-    let files = PDFFinder.files(in: paths.map { URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath) })
+    let files = PDFFinder.files(in: paths.map { URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath) }, excluding: settings.exclusion)
     var failures = 0
     let printLock = NSLock()
     let fileQueue = OperationQueue()
@@ -155,7 +157,7 @@ case "watch":
         let processor = Processor(options: overrides.options(from: settings))
         let settle = overrides.settle(from: settings)
         if let watcher, watcher.folder == folder {
-            watcher.update(settle: settle, processor: processor)
+            watcher.update(settle: settle, processor: processor, exclusion: settings.exclusion)
             return
         }
         watcher?.stop()
@@ -164,7 +166,7 @@ case "watch":
             log("no folder to watch: give one, or set watchFolder in \(settingsFile.path.path)")
             return
         }
-        let next = FolderWatcher(folder: folder, settle: settle, processor: processor)
+        let next = FolderWatcher(folder: folder, settle: settle, processor: processor, exclusion: settings.exclusion)
         next.start()
         watcher = next
     }

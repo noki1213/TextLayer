@@ -12,11 +12,13 @@ public struct Settings: Equatable {
     public var keepBackupDays = 30
     /// Pages read at once; 0 picks CPU cores - 2
     public var jobs = 0
+    /// Folders left alone: a path (with "/" or starting with "~") or a folder name matched anywhere
+    public var excludeFolders: [String] = []
 
     public init() {}
 
     public enum Key: String, CaseIterable {
-        case watchFolder, settleSeconds, keepBackups, backupFolder, keepBackupDays, jobs
+        case watchFolder, settleSeconds, keepBackups, backupFolder, keepBackupDays, jobs, excludeFolders
     }
 
     public static var automaticJobs: Int { max(1, ProcessInfo.processInfo.activeProcessorCount - 2) }
@@ -33,6 +35,8 @@ public struct Settings: Equatable {
     }
 
     public var effectiveJobs: Int { jobs > 0 ? jobs : Self.automaticJobs }
+
+    public var exclusion: FolderExclusion { FolderExclusion(excludeFolders) }
 
     /// Values from a decoded file. A value of the wrong kind or out of range keeps its default and
     /// is named in `problems`.
@@ -60,6 +64,9 @@ public struct Settings: Equatable {
             if let number = Self.number(value), number.intValue >= 0, Double(number.intValue) == number.doubleValue {
                 jobs = number.intValue
             } else { problems.append(Key.jobs.rawValue) }
+        }
+        if let value = object[Key.excludeFolders.rawValue] {
+            if let list = value as? [String] { excludeFolders = list } else { problems.append(Key.excludeFolders.rawValue) }
         }
     }
 

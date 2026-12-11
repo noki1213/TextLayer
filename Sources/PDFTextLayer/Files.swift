@@ -4,8 +4,8 @@ import Foundation
 
 public enum PDFFinder {
     /// PDFs under the given files and folders, each with the folder it was found from. Hidden files
-    /// and folders (build caches, .git) are left out.
-    public static func files(in urls: [URL]) -> [(URL, URL)] {
+    /// and folders (build caches, .git) and excluded folders are left out; a file given directly is kept.
+    public static func files(in urls: [URL], excluding exclusion: FolderExclusion = FolderExclusion([])) -> [(URL, URL)] {
         var found: [(URL, URL)] = []
         for url in urls {
             var isDirectory: ObjCBool = false
@@ -16,11 +16,15 @@ public enum PDFFinder {
             }
             let enumerator = FileManager.default.enumerator(
                 at: url,
-                includingPropertiesForKeys: [.isRegularFileKey],
+                includingPropertiesForKeys: [.isRegularFileKey, .isDirectoryKey],
                 options: [.skipsHiddenFiles, .skipsPackageDescendants]
             )
             while let item = enumerator?.nextObject() as? URL {
-                if isPDF(item) { found.append((item, url)) }
+                if (try? item.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true {
+                    if exclusion.excludes(item, under: url, isFolder: true) { enumerator?.skipDescendants() }
+                    continue
+                }
+                if isPDF(item), !exclusion.excludes(item, under: url) { found.append((item, url)) }
             }
         }
         return found.sorted { $0.0.path < $1.0.path }
@@ -77,6 +81,7 @@ public final class FolderWatcher {
     public let folder: URL
     private var settle: TimeInterval
     private var processor: Processor
+    private var exclusion: FolderExclusion
     private let stateQueue = DispatchQueue(label: "textlayer.watch.state")
     private let workQueue = DispatchQueue(label: "textlayer.watch.work", qos: .utility)
     private var pending: [String: Date] = [:]
@@ -85,8 +90,9 @@ public final class FolderWatcher {
     private var timer: DispatchSourceTimer?
     private var lastPrune = Date.distantPast
 
-    public init(folder: URL, settle: TimeInterval, processor: Processor) {
+    public init(folder: URL, settle: TimeInterval, processor: Processor, exclusion: FolderExclusion = FolderExclusion([])) {
         self.folder = folder.standardizedFileURL
+        self.exclusion = exclusion
         self.settle = settle
         self.processor = processor
     }
@@ -137,9 +143,10 @@ public final class FolderWatcher {
     }
 
     /// Uses new settings from the next batch on; a batch being read finishes with the old ones.
-    public func update(settle: TimeInterval, processor: Processor) {
+    public func update(settle: TimeInterval, processor: Processor, exclusion: FolderExclusion) {
         stateQueue.async { [self] in
             self.settle = settle
+            self.exclusion = exclusion
             self.processor = processor
             lastPrune = Date()
             prune(with: processor)
@@ -181,6 +188,7 @@ public final class FolderWatcher {
             let relative = path.hasPrefix(folder.path) ? String(path.dropFirst(folder.path.count)) : path
             // Hidden folders hold build caches and git data
             guard !relative.split(separator: "/").contains(where: { $0.hasPrefix(".") }) else { continue }
+            guard !exclusion.excludes(url, under: folder) else { continue }
             pending[path] = Date()
         }
     }
@@ -192,6 +200,8 @@ public final class FolderWatcher {
             lastPrune = now
             prune(with: processor)
         }
+        // Files noticed before a folder was excluded are dropped too
+        for path in pending.keys where exclusion.excludes(URL(fileURLWithPath: path), under: folder) { pending[path] = nil }
         let ready = pending.filter { path, noticed in
             guard now.timeIntervalSince(noticed) >= settle else { return false }
             let modified = (try? FileManager.default.attributesOfItem(atPath: path)[.modificationDate]) as? Date

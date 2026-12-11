@@ -167,3 +167,66 @@ final class BackupPrunerTests: XCTestCase {
         XCTAssertTrue(fileManager.fileExists(atPath: newCopy.path))
     }
 }
+
+final class FolderExclusionTests: XCTestCase {
+    private var root: URL!
+
+    override func setUpWithError() throws {
+        root = FileManager.default.temporaryDirectory.appendingPathComponent("exclusion-\(UUID().uuidString)")
+        for path in ["a.pdf", "提出/b.pdf", "x/提出/deep/c.pdf", "x/提出済/d.pdf", "skip/e.pdf", "keep/f.pdf"] {
+            let url = root.appendingPathComponent(path)
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data("%PDF".utf8).write(to: url)
+        }
+    }
+
+    override func tearDownWithError() throws { try? FileManager.default.removeItem(at: root) }
+
+    private func names(_ found: [(URL, URL)]) -> [String] { found.map { $0.0.lastPathComponent }.sorted() }
+
+    func testNameMatchesWholeFolderNamesAtAnyDepth() {
+        // Decomposed form, as Finder may hand it over
+        let exclusion = FolderExclusion(["提出".decomposedStringWithCanonicalMapping])
+        XCTAssertEqual(names(PDFFinder.files(in: [root], excluding: exclusion)), ["a.pdf", "d.pdf", "e.pdf", "f.pdf"])
+    }
+
+    func testPathExcludesTheFolderAndBelow() {
+        let exclusion = FolderExclusion([root.appendingPathComponent("skip").path + "/", root.appendingPathComponent("x").path])
+        XCTAssertEqual(names(PDFFinder.files(in: [root], excluding: exclusion)), ["a.pdf", "b.pdf", "f.pdf"])
+        XCTAssertFalse(exclusion.excludes(root.appendingPathComponent("skipped/g.pdf"), under: root))
+    }
+
+    func testTildePathIsAPath() {
+        let exclusion = FolderExclusion(["~/Some Folder"])
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        XCTAssertTrue(exclusion.excludes(home.appendingPathComponent("Some Folder/sub/a.pdf"), under: home))
+        XCTAssertTrue(exclusion.names.isEmpty)
+    }
+
+    func testNameOnlyMatchesBelowTheSearchedFolder() {
+        let exclusion = FolderExclusion(["提出"])
+        let inside = root.appendingPathComponent("提出")
+        XCTAssertEqual(names(PDFFinder.files(in: [inside], excluding: exclusion)), ["b.pdf"])
+        XCTAssertFalse(exclusion.excludes(root.appendingPathComponent("提出.pdf"), under: root))
+    }
+
+    func testFileGivenDirectlyIsKept() {
+        let exclusion = FolderExclusion(["提出", root.appendingPathComponent("skip").path])
+        let files = [root.appendingPathComponent("提出/b.pdf"), root.appendingPathComponent("skip/e.pdf")]
+        XCTAssertEqual(names(PDFFinder.files(in: files, excluding: exclusion)), ["b.pdf", "e.pdf"])
+    }
+
+    func testWatcherSkipsExcludedFiles() {
+        let exclusion = FolderExclusion(["提出"])
+        XCTAssertTrue(exclusion.excludes(root.appendingPathComponent("x/提出/deep/c.pdf"), under: root))
+        XCTAssertFalse(exclusion.excludes(root.appendingPathComponent("x/提出済/d.pdf"), under: root))
+    }
+
+    func testSettingIsReadAsAList() {
+        var problems: [String] = []
+        XCTAssertEqual(Settings(object: ["excludeFolders": ["提出", "~/A"]], problems: &problems).excludeFolders, ["提出", "~/A"])
+        XCTAssertTrue(problems.isEmpty)
+        XCTAssertEqual(Settings(object: ["excludeFolders": "提出"], problems: &problems).excludeFolders, [])
+        XCTAssertEqual(problems, ["excludeFolders"])
+    }
+}
