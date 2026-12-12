@@ -7,8 +7,9 @@ made of screenshots or scans, and files whose own text has lost its Japanese —
 they look untouched. Recognition runs on your Mac with Apple's Vision framework and is tuned for
 Japanese and English, including vertical Japanese.
 
-PDFs that already have sound text are left alone, so it can be pointed at a whole folder, run once
-over everything, or left watching a folder for new files.
+PDFs that already have sound text are left alone, so it can be pointed at a whole folder. Run it
+when you need it — from Finder's right-click menu or from Terminal. Watching a folder in the
+background is optional.
 
 ## Requirements
 
@@ -41,6 +42,25 @@ cp .build/release/textlayer ~/.local/bin/
 ```
 
 ## Usage
+
+### From Finder
+
+The repository includes a Quick Action. Install it once:
+
+```sh
+git clone https://github.com/noki1213/TextLayer.git
+mkdir -p ~/Library/Services
+cp -R "TextLayer/QuickAction/Add Text Layer.workflow" ~/Library/Services/
+```
+
+Then select PDFs and/or folders in Finder and choose **Quick Actions › Add Text Layer** from the
+right-click menu (if it is missing, turn it on in System Settings › Keyboard › Keyboard Shortcuts ›
+Services › Files and Folders). It runs `textlayer apply` at low priority on the selection — folders
+recursively, with your settings — and shows one notification with how many files were changed,
+skipped or failed. Output goes to `~/Library/Logs/TextLayer/quick-action.log`. It uses
+`~/.local/bin/textlayer`, or `textlayer` on your `PATH`.
+
+### From Terminal
 
 ```
 textlayer check <file-or-folder>...      Show what each PDF needs, without changing anything
@@ -113,7 +133,9 @@ they leave empty; their lines stay in `log.tsv`, so `restore` can still cut an u
 while a file changed since is left alone. Deleting happens after each `apply`, and while `watch` runs (at
 start, after each batch and hourly). Only files inside the backup folder are deleted.
 
-### Watching a folder with launchd
+### Optional: watching a folder with launchd
+
+If you want new files handled without asking, keep `textlayer watch` running in the background.
 
 Set the folder in the settings (or add it after `watch` in the plist), save this as
 `~/Library/LaunchAgents/textlayer.watch.plist` (adjust the paths), then run
@@ -212,8 +234,8 @@ MIT. See [LICENSE](LICENSE).
 するコマンドです。見た目は変わりません。文字の読み取りは Mac の中で Apple の Vision で行い、
 縦書きを含む日本語と英語に合わせてあります。
 
-文字が正しく取れる PDF には何もしないので、フォルダごと指定したり、全部に一度かけたり、
-フォルダを見張って新しいファイルにかけたりできます。
+文字が正しく取れる PDF には何もしないので、フォルダごと指定できます。必要なときに Finder の
+右クリックメニューかターミナルから実行します。フォルダを裏で見張らせることもできます（任意）。
 
 ## 動作環境
 
@@ -246,6 +268,25 @@ cp .build/release/textlayer ~/.local/bin/
 ```
 
 ## 使い方
+
+### Finder から
+
+リポジトリにクイックアクションが入っています。一度だけ次でインストールします。
+
+```sh
+git clone https://github.com/noki1213/TextLayer.git
+mkdir -p ~/Library/Services
+cp -R "TextLayer/QuickAction/Add Text Layer.workflow" ~/Library/Services/
+```
+
+Finder で PDF やフォルダを選び、右クリック › **クイックアクション › Add Text Layer** を選びます
+（出ないときは システム設定 › キーボード › キーボードショートカット › サービス › ファイルとフォルダ で
+オンにする）。選んだものに低い優先度で `textlayer apply` をかけ（フォルダは中まで、設定どおり）、
+変えた・飛ばした・失敗したファイルの数を通知で1回知らせます。出力は
+`~/Library/Logs/TextLayer/quick-action.log` に残ります。`~/.local/bin/textlayer` か、`PATH` 上の
+`textlayer` を使います。
+
+### ターミナルから
 
 ```
 textlayer check <ファイルかフォルダ>...     各 PDF に何が要るかを表示する（何も変えない）
@@ -305,7 +346,9 @@ nice -n 19 textlayer apply ~/Documents/Papers
 消すのは `apply` のあとと、`watch` の動いている間（起動時・一回分の処理のあと・1時間ごと）です。
 消すのは退避先の中のファイルだけです。
 
-### launchd でフォルダを見張る
+### 任意：launchd でフォルダを見張る
+
+新しいファイルに自動でかけたいときは、`textlayer watch` を裏で動かしておきます。
 
 設定でフォルダを決め（または plist の `watch` のあとにフォルダを足し）、英語版の plist を
 `~/Library/LaunchAgents/textlayer.watch.plist` に保存し（パスは書き換える）、
